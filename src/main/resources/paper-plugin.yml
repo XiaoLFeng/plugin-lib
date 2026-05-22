@@ -9,3 +9,8 @@ load: STARTUP
 
 authors: [ xiao_lfeng ]
 website: https://www.frontleaves.com
+
+permissions:
+  frontleaves.lib.reload:
+    description: 允许重载 frontleaves-lib 配置并重建 gRPC 通道
+    default: op

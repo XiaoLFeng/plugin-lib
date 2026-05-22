@@ -2,6 +2,11 @@
 # 修改后使用 /fllib reload 即可热加载，无需重启服务器
 
 grpc:
+  # gRPC 服务端连接地址
+  host: "localhost"
+  # gRPC 服务端端口
+  port: 50051
+
   # HTTP/2 Keepalive 配置
   # 定期发送 PING 帧防止连接被中间件（防火墙/NAT/反向代理）静默关闭
   keepalive:
@@ -39,3 +44,8 @@ grpc:
     multiplier: 2.0
     # 连续失败多少次后降低日志级别（从 WARNING 降为 INFO）
     suppress-after-failures: 5
+
+# 插件间通信认证配置
+auth:
+  # 插件间通信密钥，留空则不进行鉴权
+  plugin-secret-key: ""

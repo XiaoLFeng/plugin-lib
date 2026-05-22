@@ -8,6 +8,9 @@ import org.jetbrains.annotations.NotNull;
  * <p>
  * 所有时间参数均以秒为单位，内部转换为 {@link java.util.concurrent.TimeUnit}。
  *
+ * @param host                     gRPC 服务端地址
+ * @param port                     gRPC 服务端端口
+ * @param secretKey                插件间通信密钥
  * @param keepAliveTimeSeconds     PING 帧发送间隔（秒）
  * @param keepAliveTimeoutSeconds  PING 帧响应超时（秒）
  * @param keepAliveWithoutCalls    无活跃 RPC 时是否也发送 PING
@@ -23,6 +26,9 @@ import org.jetbrains.annotations.NotNull;
  * @version 1.0.0
  */
 public record GrpcConfig(
+        @NotNull String host,
+        int port,
+        @NotNull String secretKey,
         int keepAliveTimeSeconds,
         int keepAliveTimeoutSeconds,
         boolean keepAliveWithoutCalls,
@@ -49,6 +55,9 @@ public record GrpcConfig(
         ConfigurationSection retry = root.getConfigurationSection("grpc.retry");
 
         return new GrpcConfig(
+                root.getString("grpc.host", "localhost"),
+                root.getInt("grpc.port", 50051),
+                root.getString("auth.plugin-secret-key", ""),
                 ka != null ? ka.getInt("time-seconds", 30) : 30,
                 ka != null ? ka.getInt("timeout-seconds", 10) : 10,
                 ka != null ? ka.getBoolean("without-calls", true) : true,
