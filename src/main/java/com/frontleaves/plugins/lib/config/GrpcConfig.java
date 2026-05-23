@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
  *
  * @param host                     gRPC 服务端地址
  * @param port                     gRPC 服务端端口
- * @param secretKey                插件间通信密钥
+ * @param secretKey                统一共享密钥（对应后端 FRONTLEAVES_PLUGIN_SECRET_KEY）
  * @param keepAliveTimeSeconds     PING 帧发送间隔（秒）
  * @param keepAliveTimeoutSeconds  PING 帧响应超时（秒）
  * @param keepAliveWithoutCalls    无活跃 RPC 时是否也发送 PING

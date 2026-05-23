@@ -45,7 +45,6 @@ grpc:
     # 连续失败多少次后降低日志级别（从 WARNING 降为 INFO）
     suppress-after-failures: 5
 
-# 插件间通信认证配置
+# gRPC 统一认证配置
 auth:
-  # 插件间通信密钥，留空则不进行鉴权
   plugin-secret-key: ""

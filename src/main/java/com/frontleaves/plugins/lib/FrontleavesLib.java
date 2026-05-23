@@ -57,6 +57,9 @@ public final class FrontleavesLib extends JavaPlugin {
     public void onEnable() {
         mergeConfigDefaults();
         grpcConfig = GrpcConfig.fromConfig(getConfig());
+        if (grpcConfig.secretKey().isBlank()) {
+            Message.of(this, "前置").console().warning("auth.plugin-secret-key 未配置，gRPC 通道创建将被拒绝，请尽快设置统一共享密钥");
+        }
         instance = this;
 
         this.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
@@ -169,27 +172,24 @@ public final class FrontleavesLib extends JavaPlugin {
     }
 
     /**
-     * 创建一个配置好的 gRPC ManagedChannel，自动追踪生命周期。
+     * 创建一个配置好的 gRPC ManagedChannel，使用 lib 集中管理的连接参数与统一认证密钥。
      * <p>
-     * 已内置 HTTP/2 keepalive、空闲超时等连接保活配置，
-     * 可通过 config.yml 动态调整参数。
+     * 从 config.yml 读取 host、port 和 secretKey，自动注入认证拦截器。
+     * 当 secretKey 为空时抛出 {@link IllegalStateException}。
      *
-     * @param host       Go 后端地址
-     * @param port       Go 后端端口
-     * @param pluginName 插件名称
-     * @param secretKey  插件密钥
+     * @param pluginName 插件名称（仅用于业务标识，不参与认证）
      * @return 已配置的 ManagedChannel
+     * @throws IllegalStateException 当 secretKey 为空时
      */
-    @Deprecated(since = "2.0.0", forRemoval = false)
-    public @NotNull ManagedChannel createChannel(
-            @NotNull String host, int port,
-            @NotNull String pluginName,
-            @NotNull String secretKey
-    ) {
-        NettyChannelBuilder builder = NettyChannelBuilder.forAddress(host, port)
+    public @NotNull ManagedChannel createChannel(@NotNull String pluginName) {
+        if (grpcConfig.secretKey().isBlank()) {
+            throw new IllegalStateException("auth.plugin-secret-key 不能为空，请先在 frontleaves-lib 配置文件中设置有效的密钥");
+        }
+
+        NettyChannelBuilder builder = NettyChannelBuilder.forAddress(grpcConfig.host(), grpcConfig.port())
                 .eventLoopGroup(sharedEventLoopGroup)
                 .channelType(NioSocketChannel.class)
-                .intercept(new ClientAuthInterceptor(pluginName, secretKey))
+                .intercept(new ClientAuthInterceptor(pluginName, grpcConfig.secretKey()))
                 .usePlaintext()
                 .keepAliveTime(grpcConfig.keepAliveTimeSeconds(), TimeUnit.SECONDS)
                 .keepAliveTimeout(grpcConfig.keepAliveTimeoutSeconds(), TimeUnit.SECONDS)
@@ -202,23 +202,6 @@ public final class FrontleavesLib extends JavaPlugin {
         ManagedChannel channel = builder.build();
         activeChannels.add(channel);
         return channel;
-    }
-
-    /**
-     * 创建一个配置好的 gRPC ManagedChannel，使用 lib 集中管理的连接参数。
-     * <p>
-     * 从 config.yml 读取 host、port 和 secretKey，自动追踪生命周期。
-     * 当 secretKey 为空时抛出 {@link IllegalStateException}。
-     *
-     * @param pluginName 插件名称
-     * @return 已配置的 ManagedChannel
-     * @throws IllegalStateException 当 secretKey 为空时
-     */
-    public @NotNull ManagedChannel createChannel(@NotNull String pluginName) {
-        if (grpcConfig.secretKey().isBlank()) {
-            throw new IllegalStateException("auth.plugin-secret-key 不能为空，请先在 frontleaves-lib 配置文件中设置有效的密钥");
-        }
-        return createChannel(grpcConfig.host(), grpcConfig.port(), pluginName, grpcConfig.secretKey());
     }
 
     /**

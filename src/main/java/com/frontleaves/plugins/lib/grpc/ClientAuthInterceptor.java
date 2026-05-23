@@ -10,10 +10,12 @@ import io.grpc.MethodDescriptor;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * gRPC 客户端认证拦截器，在每个请求的 metadata 中注入 plugin-name 和 plugin-secret-key。
+ * gRPC 客户端统一认证拦截器，在每个请求的 metadata 中注入 plugin-name 和 plugin-secret-key。
+ * <p>
+ * plugin-secret-key 为统一共享密钥，由 lib 集中管理；plugin-name 仅用于业务标识与流路由，不参与认证。
  *
  * @author xiao_lfeng
- * @version 1.0.0
+ * @version 2.0.0
  */
 public class ClientAuthInterceptor implements ClientInterceptor {
 
