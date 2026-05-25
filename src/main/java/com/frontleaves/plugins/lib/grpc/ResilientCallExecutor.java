@@ -10,6 +10,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -27,14 +28,14 @@ public class ResilientCallExecutor {
     private final GrpcConfig config;
     private final String tag;
     private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
-    private long lastFailureTimeNanos = 0;
-    private long currentBackoffSecs;
+    private final AtomicLong lastFailureTimeNanos = new AtomicLong(0);
+    private final AtomicLong currentBackoffSecs;
 
     public ResilientCallExecutor(@NotNull JavaPlugin plugin, @NotNull GrpcConfig config, @NotNull String tag) {
         this.plugin = plugin;
         this.config = config;
         this.tag = tag;
-        this.currentBackoffSecs = config.retryInitialIntervalSecs();
+        this.currentBackoffSecs = new AtomicLong(config.retryInitialIntervalSecs());
     }
 
     public void execute(@NotNull String rpcName, @NotNull Runnable action) {
@@ -48,9 +49,16 @@ public class ResilientCallExecutor {
         if (!config.retryEnabled()) {
             return executeOnce(rpcName, action);
         }
+        if (isInBackoff()) {
+            return null;
+        }
 
+        long localBackoff = currentBackoffSecs.get();
         StatusRuntimeException lastException = null;
         for (int attempt = 1; attempt <= config.retryMaxAttempts(); attempt++) {
+            if (Thread.currentThread().isInterrupted()) {
+                return null;
+            }
             try {
                 T result = action.get();
                 onCallSucceeded();
@@ -62,12 +70,18 @@ public class ResilientCallExecutor {
                     return null;
                 }
                 if (attempt < config.retryMaxAttempts()) {
-                    sleepForBackoff();
+                    sleepForBackoff(localBackoff);
+                    localBackoff = Math.min(
+                            (long) Math.ceil(localBackoff * config.retryMultiplier()),
+                            config.retryMaxIntervalSecs()
+                    );
                 }
             }
         }
         if (lastException != null) {
             logFailure(rpcName, lastException, false);
+            currentBackoffSecs.set(localBackoff);
+            lastFailureTimeNanos.set(System.nanoTime());
         }
         return null;
     }
@@ -87,8 +101,8 @@ public class ResilientCallExecutor {
         if (consecutiveFailures.get() == 0) {
             return false;
         }
-        long elapsedNanos = System.nanoTime() - lastFailureTimeNanos;
-        return elapsedNanos < TimeUnit.SECONDS.toNanos(currentBackoffSecs);
+        long elapsedNanos = System.nanoTime() - lastFailureTimeNanos.get();
+        return elapsedNanos < TimeUnit.SECONDS.toNanos(currentBackoffSecs.get());
     }
 
     public int getConsecutiveFailures() {
@@ -97,7 +111,8 @@ public class ResilientCallExecutor {
 
     public void reset() {
         consecutiveFailures.set(0);
-        currentBackoffSecs = config.retryInitialIntervalSecs();
+        currentBackoffSecs.set(config.retryInitialIntervalSecs());
+        lastFailureTimeNanos.set(0);
     }
 
     private void onCallSucceeded() {
@@ -105,12 +120,12 @@ public class ResilientCallExecutor {
         if (prev > 0) {
             Message.of(plugin).console().info("[" + tag + "] gRPC 调用恢复正常（此前连续失败 " + prev + " 次）");
         }
-        currentBackoffSecs = config.retryInitialIntervalSecs();
+        currentBackoffSecs.set(config.retryInitialIntervalSecs());
     }
 
     private void logFailure(@NotNull String rpcName, @NotNull StatusRuntimeException e, boolean permanent) {
         int failures = consecutiveFailures.incrementAndGet();
-        lastFailureTimeNanos = System.nanoTime();
+        lastFailureTimeNanos.set(System.nanoTime());
 
         String message = "RPC " + rpcName + " 调用失败: "
                 + Optional.ofNullable(e.getMessage()).orElse(e.getClass().getSimpleName());
@@ -118,22 +133,18 @@ public class ResilientCallExecutor {
         if (permanent) {
             Message.of(plugin).console().warning("[" + tag + "] " + message + " (不可恢复: " + e.getStatus().getCode() + ")");
         } else if (failures > config.retrySuppressAfter()) {
-            Message.of(plugin).console().info("[" + tag + "] " + message + " (第 " + failures + " 次连续失败，退避 " + currentBackoffSecs + "s)");
+            Message.of(plugin).console().info("[" + tag + "] " + message + " (第 " + failures + " 次连续失败，退避 " + currentBackoffSecs.get() + "s)");
         } else {
             Message.of(plugin).console().warning("[" + tag + "] " + message);
         }
     }
 
-    private void sleepForBackoff() {
+    private void sleepForBackoff(long backoffSecs) {
         try {
-            TimeUnit.SECONDS.sleep((long) Math.ceil(currentBackoffSecs));
+            TimeUnit.SECONDS.sleep((long) Math.ceil(backoffSecs));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        currentBackoffSecs = Math.min(
-                (long) Math.ceil(currentBackoffSecs * config.retryMultiplier()),
-                config.retryMaxIntervalSecs()
-        );
     }
 
     /**
